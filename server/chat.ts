@@ -2,6 +2,11 @@ import type { Request, Response } from "express";
 import Anthropic from "@anthropic-ai/sdk";
 import { buildSystemPrompt, getPersona } from "../src/personas/index.js";
 import { logCost } from "./telemetry.js";
+import {
+  getOrCreateConversation,
+  insertMessage,
+} from "./persistence.js";
+import { persistenceConfigured } from "./db.js";
 
 const MODELS = {
   default: process.env.ANTHROPIC_MODEL ?? "claude-sonnet-4-6",
@@ -15,6 +20,7 @@ interface IncomingMessage {
 
 interface ChatBody {
   personaId?: string;
+  conversationId?: string;
   messages?: IncomingMessage[];
   userMessage?: string;
   speed?: "default" | "fast";
@@ -50,8 +56,27 @@ function normalizeMessages(body: ChatBody): Anthropic.MessageParam[] {
   return out;
 }
 
+function lastUserMessage(messages: Anthropic.MessageParam[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "user" && typeof m.content === "string") return m.content;
+  }
+  return null;
+}
+
+function assistantText(message: Anthropic.Message): string {
+  return message.content
+    .map((block) => (block.type === "text" ? block.text : ""))
+    .join("");
+}
+
 export async function chatHandler(req: Request, res: Response): Promise<void> {
   const body = (req.body ?? {}) as ChatBody;
+  const userId = req.auth?.userId;
+  if (!userId) {
+    res.status(401).json({ error: "Not authenticated" });
+    return;
+  }
   const persona = body.personaId ? getPersona(body.personaId) : undefined;
   if (!persona) {
     res.status(400).json({ error: "Unknown personaId" });
@@ -61,6 +86,20 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
   const messages = normalizeMessages(body);
   if (messages.length === 0 || messages[0].role !== "user") {
     res.status(400).json({ error: "messages must start with a user turn" });
+    return;
+  }
+
+  let conversationId: string | null = null;
+  try {
+    conversationId = await getOrCreateConversation({
+      userId,
+      conversationId: body.conversationId,
+      personaId: persona.id,
+    });
+  } catch (err) {
+    const status = (err as { status?: number }).status ?? 500;
+    const msg = err instanceof Error ? err.message : "Persistence failed";
+    res.status(status).json({ error: msg });
     return;
   }
 
@@ -78,10 +117,28 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   };
 
-  send("ready", { personaId: persona.id, model });
+  send("ready", { personaId: persona.id, model, conversationId });
 
   const startedAt = Date.now();
   const client = getClient();
+
+  if (conversationId && persistenceConfigured()) {
+    const userText = lastUserMessage(messages);
+    if (userText) {
+      try {
+        await insertMessage({
+          conversationId,
+          role: "user",
+          content: userText,
+        });
+      } catch (err) {
+        const m = err instanceof Error ? err.message : String(err);
+        console.error(
+          JSON.stringify({ event: "persist.user.error", message: m }),
+        );
+      }
+    }
+  }
 
   try {
     const stream = client.messages.stream({
@@ -113,7 +170,29 @@ export async function chatHandler(req: Request, res: Response): Promise<void> {
       turns: messages.length,
     });
 
+    if (conversationId && persistenceConfigured()) {
+      try {
+        await insertMessage({
+          conversationId,
+          role: "assistant",
+          content: assistantText(final),
+          inputTokens: final.usage.input_tokens,
+          outputTokens: final.usage.output_tokens,
+          cacheCreationInputTokens:
+            final.usage.cache_creation_input_tokens ?? undefined,
+          cacheReadInputTokens: final.usage.cache_read_input_tokens ?? undefined,
+          latencyMs: durationMs,
+        });
+      } catch (err) {
+        const m = err instanceof Error ? err.message : String(err);
+        console.error(
+          JSON.stringify({ event: "persist.assistant.error", message: m }),
+        );
+      }
+    }
+
     send("done", {
+      conversationId,
       stopReason: final.stop_reason,
       usage: {
         inputTokens: final.usage.input_tokens,

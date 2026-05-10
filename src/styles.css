@@ -130,6 +130,110 @@ h1 {
   color: inherit;
 }
 
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 0 1.5rem;
+  font-size: 0.875rem;
+}
+
+.topbar-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: #6b6b6b;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: #7a6a4f;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.actions {
+  margin: 0 0 2rem;
+}
+
+.primary {
+  background: #2d2a24;
+  color: #fafaf7;
+  border: none;
+  border-radius: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.history h2 {
+  font-size: 1.1rem;
+  margin: 1.5rem 0 0.75rem;
+}
+
+.conversation-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.conversation-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem;
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 0.5rem;
+}
+
+.conversation-meta {
+  color: #6b6b6b;
+  font-size: 0.85rem;
+}
+
+.error {
+  color: #b00020;
+}
+
+.auth-card {
+  background: rgba(255, 255, 255, 0.6);
+  padding: 1.25rem;
+  border-radius: 0.75rem;
+  max-width: 22rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .topbar-user {
+    color: #9a9486;
+  }
+  .link-btn {
+    color: #c9b58a;
+  }
+  .primary {
+    background: #ece7dc;
+    color: #14130f;
+  }
+  .conversation-list li {
+    background: rgba(255, 255, 255, 0.04);
+  }
+  .conversation-meta {
+    color: #9a9486;
+  }
+  .auth-card {
+    background: rgba(255, 255, 255, 0.04);
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     background: #14130f;
